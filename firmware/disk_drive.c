@@ -1283,7 +1283,7 @@ static u8 disk_send_command(u8 cmd, DISK_CHANNEL*channels)
 
 static void disk_loop(void)
 {
-    D64_IMAGE *image = &d64_state.image;    // Reuse memory from menu
+    D64_IMAGE *image = &image_state.d64_image;
     DISK_CHANNEL*channels = (DISK_CHANNEL *)(crt_ram_buf + 0x100);
     DISK_CHANNEL *channel, *talk = NULL, *listen = NULL;
     memset(channels, 0, sizeof(DISK_CHANNEL) * 16);

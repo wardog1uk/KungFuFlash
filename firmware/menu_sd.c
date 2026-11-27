@@ -358,14 +358,9 @@ static u8 sd_handle_dir(SD_STATE *state)
     else if (dat_file.prg.element != ELEMENT_NOT_SELECTED)
     {
         u8 file_type = get_file_type(&file_info);
-        if (file_type == FILE_D64)
+        if (file_type == FILE_D64 || file_type == FILE_T64)
         {
-            menu = d64_menu_init(file_info.fname);
-            return menu->dir(menu->state);
-        }
-        else if (file_type == FILE_T64)
-        {
-            menu = t64_menu_init(file_info.fname);
+            menu = image_menu_init(file_info.fname, file_type == FILE_T64);
             return menu->dir(menu->state);
         }
     }
@@ -719,7 +714,7 @@ static u8 sd_handle_load(SD_STATE *state, const char *file_name, u8 file_type,
 
             state->search[0] = 0;
             dat_file.prg.element = 0;
-            menu = d64_menu_init(file_name);
+            menu = image_menu_init(file_name, false);
             return menu->dir(menu->state);
         }
         break;
@@ -734,7 +729,7 @@ static u8 sd_handle_load(SD_STATE *state, const char *file_name, u8 file_type,
 
             state->search[0] = 0;
             dat_file.prg.element = 0;
-            menu = t64_menu_init(file_name);
+            menu = image_menu_init(file_name, true);
             return menu->dir(menu->state);
         }
         break;

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2019-2022 Kim Jørgensen
+ * Copyright (c) 2019-2026 Kim Jørgensen
  *
  * This software is provided 'as-is', without any express or implied
  * warranty.  In no event will the authors be held liable for any damages
@@ -13,20 +13,30 @@
  *    claim that you wrote the original software. If you use this software
  *    in a product, an acknowledgment in the product documentation would be
  *    appreciated but is not required.
- * 2. Altered source versions must be plainly marked as such, and must not be
+ * 2. Altered source versions must be plainly marked as such, and must not
  *    misrepresented as being the original software.
  * 3. This notice may not be removed or altered from any source distribution.
  */
 
+static const MENU * image_menu_init(const char *file_name, bool is_t64);
 static u8 t64_load_first(const char *file_name);
-static const MENU * t64_menu_init(const char *file_name);
 
 typedef struct
 {
-    T64_IMAGE image;
+    union
+    {
+        struct
+        {
+            D64_IMAGE d64_image;
+            D64 d64;
+            D64_DIR_ENTRY *d64_entry;
+        };
+        T64_IMAGE t64_image;
+    };
 
     u8 page;
     bool dir_end;
-} T64_STATE;
+    bool is_t64;
+} IMAGE_STATE;
 
-static T64_STATE t64_state;
+static IMAGE_STATE image_state;

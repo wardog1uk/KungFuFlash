@@ -673,7 +673,7 @@ static bool load_disk(void)
 
     if (dat_file.disk.mode == DISK_MODE_D64)
     {
-        if (!d64_open(&d64_state.image, dat_file.file))
+        if (!d64_open(&image_state.d64_image, dat_file.file))
         {
             return false;
         }
