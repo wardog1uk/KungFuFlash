@@ -24,11 +24,6 @@
 
 #include "usb.h"
 #include "usb_cdc.h"
-#include "usb_hid.h"
-
-#define USBD_SOF_DISABLED
-#include "usbd_core.c"
-#include "usbd_stm32f429_otgfs.c"
 
 #define CDC_EP0_SIZE    0x08
 #define CDC_RXD_EP      0x01
@@ -36,6 +31,23 @@
 #define CDC_DATA_SZ     0x40
 #define CDC_NTF_EP      0x82
 #define CDC_NTF_SZ      0x08
+
+static usbd_device udev;
+static u32 ubuf[0x20];
+
+#define USBD_EP0_SIZE       CDC_EP0_SIZE
+#define USBD_DATA_EP        CDC_RXD_EP
+#define USBD_CTL_BUF        ubuf
+#define USBD_CTL_MAXSIZE    (sizeof(ubuf) - offsetof(usbd_ctlreq, data))
+
+static usbd_respond cdc_getdesc(usbd_ctlreq *req, void **address, u16 *length);
+static usbd_respond cdc_control(usbd_device *dev, usbd_ctlreq *req);
+static usbd_respond cdc_setconf(usbd_device *dev, u8 cfg);
+static void cdc_rx_tx(usbd_device *dev, u8 event, u8 ep);
+static void usbd_process_evt(usbd_device *dev, uint8_t evt, uint8_t ep);
+
+#include "usbd_stm32f429_otgfs.c"
+#include "usbd_core.c"
 
 
 /* Declaration of the report descriptor */
@@ -176,9 +188,6 @@ static const struct usb_string_descriptor *const dtable[] = {
     &prod_desc_en,
 };
 
-static usbd_device udev;
-static u32 ubuf[0x20];
-
 static u8 utx_fifo[0x200], urx_fifo[0x200];
 static volatile u32 utx_pos = 0, urx_pos = 0;
 static volatile bool utx_wait = false, urx_wait = false;
@@ -229,7 +238,7 @@ static usbd_respond cdc_getdesc(usbd_ctlreq *req, void **address, u16 *length) {
     return usbd_ack;
 }
 
-static usbd_respond cdc_control(usbd_device *dev, usbd_ctlreq *req, usbd_rqc_callback *callback) {
+static usbd_respond cdc_control(usbd_device *dev, usbd_ctlreq *req) {
     if (((USB_REQ_RECIPIENT | USB_REQ_TYPE) & req->bmRequestType) == (USB_REQ_INTERFACE | USB_REQ_CLASS)
         && req->wIndex == 0 ) {
         switch (req->bRequest) {
@@ -312,7 +321,7 @@ static void cdc_rx_tx(usbd_device *dev, u8 event, u8 ep) {
             len = (pos < CDC_DATA_SZ) ? pos : CDC_DATA_SZ;
         }
 
-        s32 _t = usbd_ep_write(dev, ep, &utx_fifo[0], len);
+        s32 _t = ep_write(ep, &utx_fifo[0], len);
         if (_t > 0) {
             pos -= _t;
             memmove(&utx_fifo[0], &utx_fifo[_t], pos);
@@ -321,7 +330,7 @@ static void cdc_rx_tx(usbd_device *dev, u8 event, u8 ep) {
     } else {
         u32 pos = urx_pos;
         if (!urx_wait && pos <= (sizeof(urx_fifo) - CDC_DATA_SZ)) {
-            s32 _t = usbd_ep_read(dev, ep, &urx_fifo[pos], CDC_DATA_SZ);
+            s32 _t = ep_read(ep, &urx_fifo[pos], CDC_DATA_SZ);
             if (_t > 0) {
                 urx_pos = pos + _t;
             }
@@ -337,43 +346,30 @@ static usbd_respond cdc_setconf(usbd_device *dev, u8 cfg) {
     switch (cfg) {
     case 0:
         /* deconfiguring device */
-        usbd_ep_deconfig(dev, CDC_NTF_EP);
-        usbd_ep_deconfig(dev, CDC_TXD_EP);
-        usbd_ep_deconfig(dev, CDC_RXD_EP);
-        usbd_reg_endpoint(dev, CDC_RXD_EP, 0);
-        usbd_reg_endpoint(dev, CDC_TXD_EP, 0);
+        ep_deconfig(CDC_NTF_EP);
+        ep_deconfig(CDC_RXD_EP);
         return usbd_ack;
     case 1:
         /* configuring device */
-        usbd_ep_config(dev, CDC_RXD_EP, USB_EPTYPE_BULK /*| USB_EPTYPE_DBLBUF*/, CDC_DATA_SZ);
-        usbd_ep_config(dev, CDC_TXD_EP, USB_EPTYPE_BULK /*| USB_EPTYPE_DBLBUF*/, CDC_DATA_SZ);
-        usbd_ep_config(dev, CDC_NTF_EP, USB_EPTYPE_INTERRUPT, CDC_NTF_SZ);
-        // Note: usbd_reg_endpoint only allows one callback for CDC_RXD_EP and CDC_TXD_EP
-        usbd_reg_endpoint(dev, CDC_RXD_EP, cdc_rx_tx);
-        usbd_reg_endpoint(dev, CDC_TXD_EP, cdc_rx_tx);
-        usbd_ep_write(dev, CDC_TXD_EP, 0, 0);
+        ep_config(CDC_RXD_EP, USB_EPTYPE_BULK, CDC_DATA_SZ);
+        ep_config(CDC_TXD_EP, USB_EPTYPE_BULK, CDC_DATA_SZ);
+        ep_config(CDC_NTF_EP, USB_EPTYPE_INTERRUPT, CDC_NTF_SZ);
+        ep_write(CDC_TXD_EP, 0, 0);
         return usbd_ack;
     default:
         return usbd_fail;
     }
 }
 
-static void cdc_init_usbd(void) {
-    usbd_init(&udev, &usbd_hw, CDC_EP0_SIZE, ubuf, sizeof(ubuf));
-    usbd_reg_config(&udev, cdc_setconf);
-    usbd_reg_control(&udev, cdc_control);
-    usbd_reg_descr(&udev, cdc_getdesc);
-}
-
 IRQ_HANDLER OTG_FS_IRQHandler(void)
 {
-    usbd_poll(&udev);
+    evt_poll(&udev);
 }
 
 static void usb_disable(void)
 {
-    usbd_connect(&udev, false);
-    usbd_enable(&udev, false);
+    connect(false);
+    enable(false);
     NVIC_DisableIRQ(OTG_FS_IRQn);
 }
 
@@ -393,12 +389,10 @@ static void usb_config(void)
     MODIFY_REG(GPIOA->MODER, GPIO_MODER_MODER11|GPIO_MODER_MODER12,
                GPIO_MODER_MODER11_1|GPIO_MODER_MODER12_1);
 
-    cdc_init_usbd();
-
     // Configure interrupt
     NVIC_SetPriority(OTG_FS_IRQn, 0x07);
     NVIC_EnableIRQ(OTG_FS_IRQn);
 
-    usbd_enable(&udev, true);
-    usbd_connect(&udev, true);
+    enable(true);
+    connect(true);
 }
